@@ -719,7 +719,7 @@ html[data-theme="sakura"] .page-head h1,html[data-theme="sakura"] .page-head .su
       <button type="button" class="btn ghost" data-action="auth-close">Annuler</button>
       <button type="submit" class="btn primary" id="auth-ok">Créer mon compte</button>
     </div>
-    <p class="note" id="auth-version" style="text-align:center;opacity:.6">fonction connexion v39</p>
+    <p class="note" id="auth-version" style="text-align:center;opacity:.6">fonction connexion v40</p>
   </form>
 </div>
 
@@ -780,6 +780,37 @@ html[data-theme="sakura"] .page-head h1,html[data-theme="sakura"] .page-head .su
     <div class="sheet-actions">
       <button type="button" class="btn ghost" data-action="buy-close">Annuler</button>
       <button type="button" class="btn primary" id="buy-ok" data-action="buy-confirm">Débloquer</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="report" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="report-title">
+    <div class="sheet-head">
+      <div>
+        <h2 id="report-title">Signaler un joueur</h2>
+        <p class="note" id="report-sub">Personne n'est puni automatiquement : c'est l'équipe qui regarde.</p>
+      </div>
+      <button type="button" class="icon-btn" data-action="report-close" aria-label="Fermer">×</button>
+    </div>
+    <div class="field">
+      <label>Pourquoi signales-tu ce joueur ?</label>
+      <div class="chips" id="report-reasons" aria-label="Raisons du signalement">
+        <button type="button" class="chip" data-action="report-reason" data-v="Insultes / manque de respect">Insultes / manque de respect</button>
+        <button type="button" class="chip" data-action="report-reason" data-v="Triche / faux profil">Triche / faux profil</button>
+        <button type="button" class="chip" data-action="report-reason" data-v="Photos ou messages inappropriés">Photos ou messages inappropriés</button>
+        <button type="button" class="chip" data-action="report-reason" data-v="Spam / pub">Spam / pub</button>
+        <button type="button" class="chip" data-action="report-reason" data-v="Autre">Autre</button>
+      </div>
+    </div>
+    <div class="field">
+      <label for="report-text">Explique en une phrase (facultatif)</label>
+      <textarea id="report-text" rows="3" maxlength="500" placeholder="Dis ce qui s'est passé."></textarea>
+    </div>
+    <p class="err" id="report-err" role="alert" hidden></p>
+    <div class="sheet-actions">
+      <button type="button" class="btn ghost" data-action="report-close">Annuler</button>
+      <button type="button" class="btn primary" id="report-ok" data-action="report-send">Envoyer le signalement</button>
     </div>
   </div>
 </div>
@@ -2001,7 +2032,8 @@ function renderPlayer(){
          }).join("")+'</div>'
         :'<p class="hint">Aucun clip partagé pour l\'instant.</p>')
    +'</section>'
-   +'<div class="detail-actions">'+dm+'</div>'
+  var repBtn=(acct.user&&String(p.id)!==String(acct.user.id)&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(p.id||"")))?'<button type="button" class="btn ghost" data-action="report-open" data-id="'+p.id+'">🚨 Signaler ce joueur</button>':'';
+   +'<div class="detail-actions">'+dm+repBtn+'</div>'
    +'</div></section>';
   drawArtCanvases();
 }
@@ -2338,6 +2370,40 @@ function renderGroupListPage(){
 
 /* ---------- fenêtres : DM et vidéo ---------- */
 var dmFor=null,dmOpener=null,vidOpener=null,vidRevoke=null;
+var reportPid=null,reportReason="";
+function openReport(id,opener){
+  var p=playerById(id);if(!p)return;
+  reportPid=id;reportReason="";
+  $("#report-title").textContent="Signaler "+p.name;
+  var rs=$("#report-reasons");
+  Array.prototype.forEach.call(rs.querySelectorAll(".chip"),function(c){c.setAttribute("aria-pressed","false");});
+  $("#report-text").value="";$("#report-err").hidden=true;
+  var ok=$("#report-ok");ok.disabled=false;ok.textContent="Envoyer le signalement";
+  $("#report").hidden=false;
+}
+function closeReport(){
+  $("#report").hidden=true;reportPid=null;reportReason="";
+}
+function sendReport(){
+  if(!acct.user||!reportPid)return;
+  if(!reportReason){var e=$("#report-err");e.textContent="Choisis d'abord une raison.";e.hidden=false;return;}
+  var ok=$("#report-ok");ok.disabled=true;ok.textContent="Envoi…";
+  sb.from("reports").insert({
+    reporter_id:acct.user.id,
+    reported_id:reportPid,
+    reason:reportReason,
+    details:($("#report-text").value||"").trim().slice(0,500)
+  }).then(function(res){
+    if(res.error){
+      var dup=res.error.code==="23505"||/duplicate|unique/i.test(res.error.message||"");
+      closeReport();
+      toast(dup?"Tu as déjà signalé ce joueur aujourd'hui.":"Impossible d'envoyer le signalement, réessaie.");
+      return;
+    }
+    closeReport();
+    toast("Merci ! Ton signalement a été envoyé à l'équipe.");
+  });
+}
 function openDM(id,opener){
   var p=playerById(id);if(!p)return;
   dmFor=p;dmOpener=opener||null;
@@ -2924,6 +2990,7 @@ document.addEventListener("click",function(e){
   if(a){e.preventDefault();go(a.dataset.route);return;}
   if(e.target.id==="dm"){closeDM();return;}
   if(e.target.id==="buy"){closeBuy();return;}
+  if(e.target.id==="report"){closeReport();return;}
   if(e.target.id==="vid"){closeVideo();return;}
   var el=e.target.closest("[data-action]");if(!el)return;
   var act=el.dataset.action,v=el.dataset.v,id=el.dataset.id;
@@ -2966,6 +3033,16 @@ document.addEventListener("click",function(e){
     case "back-list":go("recherche");break;
     case "dm":openDM(id,el);break;
     case "dm-close":closeDM();break;
+    case "report-open":openReport(id);break;
+    case "report-close":closeReport();break;
+    case "report-send":sendReport();break;
+    case "report-reason":{
+      var rs2=$("#report-reasons");
+      Array.prototype.forEach.call(rs2.querySelectorAll(".chip"),function(c){c.setAttribute("aria-pressed","false");});
+      el.setAttribute("aria-pressed","true");
+      reportReason=el.dataset.v||"";
+      $("#report-err").hidden=true;
+      break;}
     case "dm-suggest":$("#dm-text").value=el.dataset.text;$("#dm-err").hidden=true;$("#dm-text").focus();break;
     case "open-thread":go("messages",{thread:id});break;
     case "goto-search":go("recherche");break;
