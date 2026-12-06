@@ -704,6 +704,7 @@ html[data-theme="sakura"] .page-head h1,html[data-theme="sakura"] .page-head .su
       <label for="auth-pass">Mot de passe (6 caractères minimum)</label>
       <input id="auth-pass" type="text" maxlength="72" autocomplete="current-password" style="padding-right:5.5rem">
       <button type="button" class="linklike" id="auth-eye" data-action="auth-eye" style="align-self:flex-start">Masquer le mot de passe</button>
+      <button type="button" class="linklike" id="auth-forgot" data-action="auth-forgot" hidden>Mot de passe oublié ?</button>
     </div>
     <div class="field" id="auth-code-field" hidden>
       <label for="auth-code">Code reçu par e-mail</label>
@@ -719,7 +720,7 @@ html[data-theme="sakura"] .page-head h1,html[data-theme="sakura"] .page-head .su
       <button type="button" class="btn ghost" data-action="auth-close">Annuler</button>
       <button type="submit" class="btn primary" id="auth-ok">Créer mon compte</button>
     </div>
-    <p class="note" id="auth-version" style="text-align:center;opacity:.6">fonction connexion v40</p>
+    <p class="note" id="auth-version" style="text-align:center;opacity:.6">fonction connexion v41</p>
   </form>
 </div>
 
@@ -813,6 +814,27 @@ html[data-theme="sakura"] .page-head h1,html[data-theme="sakura"] .page-head .su
       <button type="button" class="btn primary" id="report-ok" data-action="report-send">Envoyer le signalement</button>
     </div>
   </div>
+</div>
+
+<div class="overlay" id="passnew" hidden>
+  <form class="sheet" id="passnew-form" role="dialog" aria-modal="true" aria-labelledby="passnew-title" novalidate>
+    <div class="sheet-head">
+      <div>
+        <h2 id="passnew-title">Nouveau mot de passe</h2>
+        <p class="note">Tu as ouvert le lien reçu par e-mail : choisis ton nouveau mot de passe.</p>
+      </div>
+      <button type="button" class="icon-btn" data-action="passnew-close" aria-label="Fermer">×</button>
+    </div>
+    <div class="field">
+      <label for="passnew-1">Nouveau mot de passe (6 caractères minimum)</label>
+      <input id="passnew-1" type="text" maxlength="72" autocomplete="new-password">
+    </div>
+    <p class="err" id="passnew-err" role="alert" hidden></p>
+    <div class="sheet-actions">
+      <button type="button" class="btn ghost" data-action="passnew-close">Annuler</button>
+      <button type="button" class="btn primary" id="passnew-ok" data-action="passnew-save">Enregistrer</button>
+    </div>
+  </form>
 </div>
 
 
@@ -2991,6 +3013,7 @@ document.addEventListener("click",function(e){
   if(e.target.id==="dm"){closeDM();return;}
   if(e.target.id==="buy"){closeBuy();return;}
   if(e.target.id==="report"){closeReport();return;}
+  if(e.target.id==="passnew"){closePassNew();return;}
   if(e.target.id==="vid"){closeVideo();return;}
   var el=e.target.closest("[data-action]");if(!el)return;
   var act=el.dataset.action,v=el.dataset.v,id=el.dataset.id;
@@ -3036,6 +3059,8 @@ document.addEventListener("click",function(e){
     case "report-open":openReport(id);break;
     case "report-close":closeReport();break;
     case "report-send":sendReport();break;
+    case "passnew-close":closePassNew();break;
+    case "passnew-save":saveNewPass();break;
     case "report-reason":{
       var rs2=$("#report-reasons");
       Array.prototype.forEach.call(rs2.querySelectorAll(".chip"),function(c){c.setAttribute("aria-pressed","false");});
@@ -3300,9 +3325,9 @@ document.addEventListener("focusout",function(e){
 });
 document.addEventListener("keydown",function(e){
   if(menuOpen&&e.key==="Escape"){e.preventDefault();setMenu(false,{focus:true});return;}
-  var ov=!$("#vid").hidden?$("#vid"):(!$("#buy").hidden?$("#buy"):(!$("#dm").hidden?$("#dm"):(!$("#auth").hidden?$("#auth"):null)));
+  var ov=!$("#passnew").hidden?$("#passnew"):(!$("#vid").hidden?$("#vid"):(!$("#buy").hidden?$("#buy"):(!$("#dm").hidden?$("#dm"):(!$("#auth").hidden?$("#auth"):null))));
   if(!ov)return;
-  if(e.key==="Escape"){e.preventDefault();if(ov.id==="vid")closeVideo();else if(ov.id==="buy")closeBuy();else if(ov.id==="auth")closeAuth();else closeDM();return;}
+  if(e.key==="Escape"){e.preventDefault();if(ov.id==="vid")closeVideo();else if(ov.id==="buy")closeBuy();else if(ov.id==="auth")closeAuth();else if(ov.id==="passnew")closePassNew();else closeDM();return;}
   if(e.key==="Tab"){
     var fs=Array.from(ov.querySelectorAll("button,textarea,input,select,video,[href]")).filter(function(x){return !x.disabled&&x.offsetParent!==null;});
     if(!fs.length)return;
@@ -3326,6 +3351,7 @@ function sbInit(){
     if(acct.user){resetAccountState();hydrateSignupMeta(acct.user);loadAccountStuff();}
   });
   sb.auth.onAuthStateChange(function(evt,sess){
+    if(evt==="PASSWORD_RECOVERY"){openPassNew();return;}
     var u=sess&&sess.user?sess.user:null;
     var old=acct.user?acct.user.id:null;
     if((u?u.id:null)===(old?old:""))return;
@@ -3489,6 +3515,65 @@ function syncProfileRow(){
   });
 }
 var authModeSignup=true;
+/* ---------- anti-pirates : blocage après mauvais mots de passe ---------- */
+var FAILKEY="findmymate.fails.v1",failTimer=null;
+function failAll(){try{return JSON.parse(localStorage.getItem(FAILKEY)||"{}")||{};}catch(e){return {};}}
+function failSave(o){try{localStorage.setItem(FAILKEY,JSON.stringify(o));}catch(e){}}
+function failEntry(email){var o=failAll();return o[String(email||"").toLowerCase()]||{n:0,until:0};}
+function failCooldown(n){return n>=10?600:(n>=9?240:(n>=7?120:60));}
+function failLocked(email){var en=failEntry(email);return (en.until&&en.until>Date.now())?Math.ceil((en.until-Date.now())/1000):0;}
+function failRecord(email){
+  var k=String(email||"").toLowerCase(),o=failAll(),en=o[k]||{n:0,until:0};
+  en.n=Math.min(10,(en.n||0)+1);
+  if(en.n>=5)en.until=Date.now()+failCooldown(en.n)*1000;
+  o[k]=en;failSave(o);return en;
+}
+function failClear(email){var o=failAll();delete o[String(email||"").toLowerCase()];failSave(o);}
+function failTick(email){
+  clearTimeout(failTimer);
+  var s=failLocked(email),ok=$("#auth-ok"),err=$("#auth-err");
+  if(!ok)return;
+  if(s>0){
+    ok.disabled=true;
+    var mm=Math.floor(s/60),ss=s%60;
+    err.textContent="Trop d'essais ratés ("+failEntry(email).n+"). Nouvelle tentative possible dans "+(mm>0?mm+" min ":"")+ss+" s.";
+    err.hidden=false;
+    failTimer=setTimeout(function(){failTick(email);},1000);
+  }else{
+    ok.disabled=false;
+    if(!authPending)err.hidden=true;
+  }
+}
+/* ---------- mot de passe oublié ---------- */
+function sendForgot(){
+  var email=($("#auth-email").value||"").trim(),err=$("#auth-err");
+  if(!email||email.indexOf("@")<1){err.textContent="Mets d'abord ton adresse e-mail, puis appuie sur \u00ab Mot de passe oublié ? \u00bb.";err.hidden=false;$("#auth-email").focus();return;}
+  err.hidden=true;
+  sb.auth.resetPasswordForEmail(email,{redirectTo:location.origin+location.pathname}).then(function(r){
+    if(r.error){toast(prettyAuthErr(r.error));return;}
+    toast("E-mail envoyé à "+email+" ! Ouvre le lien dedans (pense aux spams).");
+  });
+}
+function openPassNew(){
+  $("#passnew-1").value="";$("#passnew-err").hidden=true;
+  var ok=$("#passnew-ok");ok.disabled=false;ok.textContent="Enregistrer";
+  $("#passnew").hidden=false;
+  try{$("#passnew-1").focus();}catch(e){}
+}
+function closePassNew(){$("#passnew").hidden=true;}
+function saveNewPass(){
+  if(!sb)return;
+  var p1=$("#passnew-1").value||"",err=$("#passnew-err"),ok=$("#passnew-ok");
+  if(p1.length<6){err.textContent="Le mot de passe doit faire au moins 6 caractères.";err.hidden=false;return;}
+  ok.disabled=true;ok.textContent="Enregistrement…";
+  sb.auth.updateUser({password:p1}).then(function(r){
+    ok.disabled=false;ok.textContent="Enregistrer";
+    if(r.error){err.textContent=prettyAuthErr(r.error);err.hidden=false;return;}
+    try{var o=failAll();for(var k in o){if(o.hasOwnProperty(k))delete o[k];}failSave(o);}catch(e){}
+    closePassNew();
+    toast("Mot de passe changé, c'est enregistré !");
+  });
+}
 var authPending=null;/* inscription en attente du code reçu par e-mail */
 var PROFCOUNT=null;
 var signoutAsk=false,signoutT=0;
@@ -3503,6 +3588,7 @@ function openAuth(signup){
   $("#auth-err").hidden=true;$("#auth-pass").value="";
   $("#auth").hidden=false;
   $(authModeSignup?"#auth-pseudo":"#auth-email").focus();
+  if(!authModeSignup){var le2=$("#auth-email").value||"";if(le2&&(failLocked(le2)>0||failEntry(le2).n>=5))failTick(le2);}
 }
 function closeAuth(){$("#auth").hidden=true;}
 function authSetMode(keepPending){
@@ -3516,6 +3602,7 @@ function authSetMode(keepPending){
   var bl=$("#auth-switch-login"),bs=$("#auth-switch-signup");
   if(bl)bl.hidden=p?true:!s;
   if(bs)bs.hidden=p?true:!!s;
+  var af=$("#auth-forgot");if(af)af.hidden=p?true:!!s;
 }
 function prettyAuthErr(e){
   var m=String((e&&e.message)||e);
@@ -3581,8 +3668,17 @@ function authSubmit(){
       closeAuth();toast("Bienvenue "+pseudo+" !");
     });
   }else{
+    var lks=failLocked(email);
+    if(lks>0){failTick(email);return;}
     sb.auth.signInWithPassword({email:email,password:pass}).then(function(res){
-      if(res.error)return bad(prettyAuthErr(res.error));
+      if(res.error){
+        if(/invalid login credentials/i.test(String(res.error.message||res.error))){
+          failRecord(email);
+          if(failLocked(email)>0){failTick(email);return;}
+        }
+        return bad(prettyAuthErr(res.error));
+      }
+      failClear(email);
       try{localStorage.setItem("findmymate.email",email);}catch(e){}
       closeAuth();
       var ps=(res.data.user&&res.data.user.user_metadata&&res.data.user.user_metadata.pseudo)||state.me.pseudo.trim();
@@ -3612,6 +3708,8 @@ try{$("#auth-form").addEventListener("submit",function(e){e.preventDefault();aut
 try{$("#auth-form").addEventListener("click",function(e){
   var el=e.target.closest("[data-action='auth-mode']");
   if(el){authModeSignup=!authModeSignup;authSetMode();toast(authModeSignup?"Mode création de compte":"Mode connexion : ton e-mail puis ton mot de passe");return;}
+  var fg=e.target.closest("[data-action='auth-forgot']");
+  if(fg){sendForgot();return;}
   var rv=e.target.closest("[data-action='auth-resend']");
   if(rv&&authPending){
     rv.disabled=true;
