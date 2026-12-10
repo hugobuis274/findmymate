@@ -720,7 +720,7 @@ html[data-theme="sakura"] .page-head h1,html[data-theme="sakura"] .page-head .su
       <button type="button" class="btn ghost" data-action="auth-close">Annuler</button>
       <button type="submit" class="btn primary" id="auth-ok">Créer mon compte</button>
     </div>
-    <p class="note" id="auth-version" style="text-align:center;opacity:.6">fonction connexion v41</p>
+    <p class="note" id="auth-version" style="text-align:center;opacity:.6">fonction connexion v42</p>
   </form>
 </div>
 
@@ -2707,8 +2707,7 @@ function xpAward(key,amount,cap,msg){
   if(!acct.user||!sb)return;
   sb.rpc("award_xp",{p_key:String(key||"").slice(0,60),p_amount:Math.max(1,Math.round(amount)),p_cap:cap}).then(function(r){
     if(r.error){return;}
-    if(typeof r.data==="number"&&r.data!==acct.xp){acct.xp=r.data;xpRefreshChrome();}
-    if(msg)toast(msg);
+    if(typeof r.data==="number"&&r.data>acct.xp){acct.xp=r.data;xpRefreshChrome();if(msg)toast(msg);}
   });
 }
 function xpSpend(cost,item,ok){
@@ -3363,7 +3362,7 @@ function sbInit(){
 }
 /* changement de compte : on vide les données locales de l'ancien compte (profil, XP, achats, messages) */
 function resetAccountState(){
-  acct.xp=0;
+  acct.xp=0;acct.profilDone=false;
   var sys=state.threads&&state.threads.sys?state.threads.sys:[];
   state.me={pseudo:"",age:"",bio:"",games:[],cherche:[],veut:"",clips:[],online:false,photo:"",deco:"",ptheme:""};
   state.pro=false;state.owned={themes:[],decos:[]};
@@ -3436,9 +3435,10 @@ function loadMessagesOnce(){
   var uid=acct.user.id;
   sb.from("messages").select("*").or("sender_id.eq."+uid+",recipient_id.eq."+uid).order("created_at",{ascending:true}).limit(500).then(function(r){
     if(r.error)return;
-    (r.data||[]).forEach(function(m){putDbMessage(m);});
-    save();updateBadges();
-    if(route==="messages"||route==="joueur")render();
+    var ch=false;
+    (r.data||[]).forEach(function(m){if(putDbMessage(m))ch=true;});
+    if(ch){save();updateBadges();
+    if(route==="messages"||route==="joueur")render();}
   });
 }
 function putDbMessage(m){
@@ -3448,16 +3448,17 @@ function putDbMessage(m){
   if(!REALBY[other])REALBY[other]={id:other,name:"Joueur "+other.slice(0,6),real:true,age:"",bio:"",games:[],cherche:[],veut:"",dispo:"",photo:"",online:true,pro:false,ptheme:""};
   if(!state.threads[other])state.threads[other]=[];
   var th=state.threads[other],i;
-  for(i=0;i<th.length;i++){if(th[i].mid===m.id)return;}
+  for(i=0;i<th.length;i++){if(th[i].mid===m.id)return false;}
   var media=(typeof m.media_url==="string"&&/^https?:\/\/\S+$/i.test(m.media_url))?{k:"img",id:"u"+m.id,url:m.media_url}:null;
   if(mine&&!media){
     for(i=th.length-1;i>=0;i--){
-      if(th[i].from==="me"&&!th[i].mid&&!th[i].media&&th[i].text===m.body){th[i].mid=m.id;save();return;}
+      if(th[i].from==="me"&&!th[i].mid&&!th[i].media&&th[i].text===m.body){th[i].mid=m.id;save();return true;}
     }
   }
   th.push({from:mine?"me":"them",text:media?"":(m.body||""),t:Date.parse(m.created_at)||Date.now(),mid:m.id,media:media||undefined});
   if(!mine&&!m.read)state.unread[other]=true;
   save();
+  return true;
 }
 function subscribeRealtime(){
   if(acct.ch||!sb)return;
@@ -3495,7 +3496,7 @@ function syncProfileRow(){
   var linkClips=m.clips.filter(function(c){return c.kind==="link"&&safeUrl(c.url);}).slice(0,6)
     .map(function(c){return {title:String(c.title||"Clip").slice(0,60),url:c.url};});
   var row={pseudo:(m.pseudo.trim()||"Joueur").slice(0,24),age:String(m.age||""),bio:m.bio||"",veut:m.veut||"",games:m.games||[],cherche:m.cherche||[],photo:(m.photo||"").slice(0,399999),online:true,clips:linkClips};
-  var finish=function(rw){rw.id=acct.user.id;acct.row=rw;REALBY[acct.user.id]=realFromRow(rw);renderAccountMenu();if(m.pseudo.trim()&&m.bio.trim()&&m.games.length&&m.photo)xpAward("profil",50,-1,"+50 XP : profil complet !");};
+  var finish=function(rw){rw.id=acct.user.id;acct.row=rw;REALBY[acct.user.id]=realFromRow(rw);renderAccountMenu();if(!acct.profilDone&&m.pseudo.trim()&&m.bio.trim()&&m.games.length&&m.photo){acct.profilDone=true;xpAward("profil",50,-1,"+50 XP : profil complet !");}};
   var fail=function(res){toast("Enregistrement du profil impossible : "+String(res&&res.error&&res.error.message||"erreur").slice(0,70));};
   var doUpdate=function(){
     sb.from("profiles").update(row).eq("id",acct.user.id).then(function(res){
