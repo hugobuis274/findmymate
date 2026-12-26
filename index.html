@@ -720,7 +720,7 @@ html[data-theme="sakura"] .page-head h1,html[data-theme="sakura"] .page-head .su
       <button type="button" class="btn ghost" data-action="auth-close">Annuler</button>
       <button type="submit" class="btn primary" id="auth-ok">Créer mon compte</button>
     </div>
-    <p class="note" id="auth-version" style="text-align:center;opacity:.6">fonction connexion v43</p>
+    <p class="note" id="auth-version" style="text-align:center;opacity:.6">fonction connexion v44</p>
   </form>
 </div>
 
@@ -3032,8 +3032,8 @@ document.addEventListener("click",function(e){
     case "buy":openBuy(el.dataset.kind,id,el);break;
     case "buy-close":closeBuy();break;
     case "buy-confirm":confirmBuy();break;
-    case "deco-equip":state.me.deco=id;save();renderDecos();toast("Décoration "+DECO_BY[id].name+" équipée");{var eb=$('[data-action="deco-unequip"][data-id="'+id+'"]');if(eb)eb.focus({preventScroll:true});}break;
-    case "deco-unequip":state.me.deco="";save();renderDecos();toast("Décoration retirée");{var ub=$('[data-action="deco-equip"][data-id="'+id+'"]');if(ub)ub.focus({preventScroll:true});}break;
+    case "deco-equip":state.me.deco=id;save();saveUserUi();renderDecos();toast("Décoration "+DECO_BY[id].name+" équipée");{var eb=$('[data-action="deco-unequip"][data-id="'+id+'"]');if(eb)eb.focus({preventScroll:true});}break;
+    case "deco-unequip":state.me.deco="";save();saveUserUi();renderDecos();toast("Décoration retirée");{var ub=$('[data-action="deco-equip"][data-id="'+id+'"]');if(ub)ub.focus({preventScroll:true});}break;
     case "photo-remove":state.me.photo="";save();updateProfileHead();renderPreview();setStatus("st-photo","Photo retirée.");toast("Photo retirée");break;
     case "attach":{var mf=$("#media-file");if(mf){mf.value="";mf.click();}break;}
     case "notif-open":notifOpen();break;
@@ -3228,7 +3228,7 @@ document.addEventListener("submit",function(e){
   if(id==="f-ptheme"){
     var pv=(fm.querySelector('input[name="me-ptheme"]:checked')||{}).value||"";
     if(pv&&!ownsTheme(pv)){showErr("err-ptheme","Ce thème n'est pas encore débloqué.");return;}
-    hideErr("err-ptheme");state.me.ptheme=pv;save();renderPreview();updateProfileHead();
+    hideErr("err-ptheme");state.me.ptheme=pv;save();saveUserUi();renderPreview();updateProfileHead();
     setStatus("st-ptheme","Validé à "+nowHM()+".");toast(pv?"Décoration du profil : "+themeById(pv).name:"Décoration retirée");return;
   }
   if(id==="f-photo"){
@@ -3395,6 +3395,10 @@ function onSignedOut(oldId){
 }
 render();
 }
+function saveUserUi(){
+  if(!acct.user)return;
+  try{localStorage.setItem("findmymate.ui."+acct.user.id,JSON.stringify({ptheme:state.me.ptheme||"",deco:state.me.deco||""}));}catch(e){}
+}
 function loadAccountStuff(){
   var uid=acct.user.id;
   sb.from("profiles").select("*").eq("id",uid).single().then(function(res){
@@ -3405,7 +3409,16 @@ function loadAccountStuff(){
     acct.row=res.data;
     if(acct.row){
       try{xpApplyOwnedFromRow(acct.row);}catch(e){}
-      if(!state.me.pseudo.trim())state.me.pseudo=acct.row.pseudo||"";
+      if(acct.row.pseudo)state.me.pseudo=acct.row.pseudo;
+      try{
+        var ui=null;try{ui=JSON.parse(localStorage.getItem("findmymate.ui."+uid)||"null");}catch(e){}
+        if(ui){
+          var pt2=String(ui.ptheme||"");
+          if(pt2&&isArtTheme(pt2)&&state.owned.themes.indexOf(pt2)>=0)state.me.ptheme=pt2;
+          var dc2=String(ui.deco||"");
+          if(dc2&&DECO_BY[dc2]&&state.owned.decos.indexOf(dc2)>=0)state.me.deco=dc2;
+        }
+      }catch(e){}
       if(!state.me.bio.trim())state.me.bio=acct.row.bio||"";
       if(!state.me.veut.trim())state.me.veut=acct.row.veut||"";
       if(!state.me.photo&&acct.row.photo)state.me.photo=acct.row.photo;

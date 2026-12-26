@@ -1,6 +1,6 @@
 // FindMyMate : service worker simple.
 // Change le numéro de VERSION à chaque nouvelle publication du site : l'ancien cache est alors supprimé.
-var VERSION = "v43";
+var VERSION = "v44";
 var CACHE = "findmymate-" + VERSION;
 var FILES = [
   "./",
